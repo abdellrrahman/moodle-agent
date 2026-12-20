@@ -1,0 +1,11 @@
+# Secrets
+.env
+
+# Personal / generated
+.tmp/
+drafts/
+DUE.md
+courses.json
+__pycache__/
+*.pyc
+.claude/settings.local.json

@@ -1,0 +1,4 @@
+{
+  "_help": "Moodle course name (before the bracket) -> your local folder. Copy to courses.json and edit. Files land in its Lectures/Labs/Sheets/... subfolders. Add each new term's courses here.",
+  "Example Course Name": "C:\\Path\\To\\Your\\Course Folder"
+}
