@@ -16,6 +16,7 @@ Times are shown in the PC's local time (Cairo), 12-hour AM/PM.
 import argparse
 import html
 import json
+import mimetypes
 import os
 import re
 import sys
@@ -411,7 +412,7 @@ def cmd_submit(a):
                             "in your own words, and delete the header first")
     if not drafts and a.yes and not a.final:
         problems.append("this assignment has NO draft stage: saving submits it for good. Add --final to confirm")
-    if a.final and drafts and statement and not a.accept_statement:
+    if a.final and statement and not a.accept_statement:
         problems.append("the site requires accepting a submission statement: the student must say yes to it in "
                         "chat, then add --accept-statement")
 
