@@ -35,3 +35,7 @@ Built on the WAT layout (Workflows, Agents, Tools):
 ## Responsible use
 
 The drafts are starting points to read, rewrite in your own words and understand. Check your course's AI-use rules before submitting anything.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
