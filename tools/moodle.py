@@ -1,9 +1,12 @@
-"""FUE Moodle (moodle.fue.edu.eg) reader for the moodle-tasks agent (lives in C:\\UNI\\Moodle). It never submits.
+"""FUE Moodle (moodle.fue.edu.eg) reader for the moodle-tasks agent (lives in C:\\UNI\\Moodle). It submits ONLY through the guarded `submit` command, never on its own.
 
   python tools/moodle.py check                      who am I, is the token OK
   python tools/moodle.py tasks [--days 45]          open tasks + deadlines -> .tmp/moodle/tasks.json
   python tools/moodle.py fetch <task-key>           brief + attachments -> .tmp/moodle/tasks/<key>/
   python tools/moodle.py materials <courseid>       course files (lectures, sheets) -> .tmp/moodle/materials/<course>/
+  python tools/moodle.py submit <key> --file F ...  PREVIEW of an upload (nothing is sent without --yes)
+  python tools/moodle.py submit <key> --file F --yes [--final [--accept-statement]]
+                                                    upload + save; --final makes it count (see `submit` below)
   python tools/moodle.py sync [--dry-run]           every course: download what you don't have yet into your own
                                                     course folders (courses.json), plus DUE.md
 
@@ -337,6 +340,121 @@ def cmd_sync(a):
     print(f"downloaded {len(todo) - failed}, failed {failed}  (deadlines in {os.path.join(ROOT, 'DUE.md')})")
 
 
+DRAFT_MARK = "DRAFT by Claude, not submitted"
+TEXTISH = {".md", ".txt", ".py", ".c", ".cpp", ".java", ".m", ".js", ".html", ".csv", ".tex", ".ipynb"}
+
+
+def upload_draft(path, itemid=0):
+    """Uploads one file into the user's Moodle draft area (webservice/upload.php). Returns the draft itemid."""
+    name = os.path.basename(path)
+    if any(c in name for c in '"\r\n'):
+        sys.exit(f"Rename this file first (quotes or line breaks in the name): {name!r}")
+    b = "----moodle" + os.urandom(8).hex()
+    parts = [f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+             for k, v in (("token", TOKEN), ("filearea", "draft"), ("itemid", str(itemid)))]
+    ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    with open(path, "rb") as fh:
+        parts.append((f'--{b}\r\nContent-Disposition: form-data; name="file_1"; filename="{name}"\r\n'
+                      f'Content-Type: {ctype}\r\n\r\n').encode() + fh.read() + b"\r\n")
+    parts.append(f"--{b}--\r\n".encode())
+    req = urllib.request.Request(f"{URL}/webservice/upload.php", data=b"".join(parts),
+                                 headers={"Content-Type": f"multipart/form-data; boundary={b}"})
+    with urllib.request.urlopen(req, timeout=300) as r:
+        res = json.load(r)
+    if isinstance(res, dict) and res.get("error"):
+        raise RuntimeError(f"upload: {res.get('errorcode')}: {res.get('error')}")
+    return res[0]["itemid"]
+
+
+def cmd_submit(a):
+    """Guarded upload to an assignment. Nothing is sent unless --yes. Assignments only, never quizzes/exams.
+
+    Only run with --yes after the student said, in chat, to submit THIS task with THESE files.
+    If the assignment has no draft stage, saving is final, so --final is then required as well."""
+    path = os.path.join(TMP, "tasks.json")
+    if not os.path.exists(path):
+        sys.exit("Run `python tools/moodle.py tasks` first.")
+    t = next((t for t in json.load(open(path, encoding="utf-8"))["tasks"] if t["key"] == a.key), None)
+    if not t:
+        sys.exit(f"No task {a.key} in tasks.json")
+    if t["type"] != "assignment":
+        sys.exit(f"Refusing: {t['type']} is not an assignment. Quizzes and exams are never submitted by the agent.")
+
+    cfg = next(x for c in call("mod_assign_get_assignments", courseids=[t["courseid"]])["courses"]
+               for x in c["assignments"] if x["id"] == t["id"])
+    st = call("mod_assign_get_submission_status", assignid=t["id"])
+    last = st.get("lastattempt") or {}
+    status = (last.get("submission") or {}).get("status", "new")
+    now = time.time()
+    drafts, statement = bool(cfg.get("submissiondrafts")), bool(cfg.get("requiresubmissionstatement"))
+
+    problems = []
+    if cfg.get("teamsubmission"):
+        problems.append("group assignment: ask the student which part is theirs, and submit it by hand")
+    if status == "submitted":
+        problems.append("already submitted (locked); change it on Moodle by hand if you must")
+    if last.get("locked"):
+        problems.append("submissions are locked")
+    if cfg.get("allowsubmissionsfromdate") and cfg["allowsubmissionsfromdate"] > now:
+        problems.append("submissions are not open yet")
+    if cfg.get("cutoffdate") and cfg["cutoffdate"] < now:
+        problems.append("past the cut-off date")
+    if not a.file:
+        problems.append("no --file given")
+    for f in a.file:
+        if not os.path.isfile(f):
+            problems.append(f"file not found: {f}")
+            continue
+        if os.path.splitext(f)[1].lower() in TEXTISH and \
+                DRAFT_MARK in open(f, encoding="utf-8", errors="ignore").read(4000):
+            problems.append(f"{os.path.basename(f)} still has the '{DRAFT_MARK}' header: review it, rewrite it "
+                            "in your own words, and delete the header first")
+    if not drafts and a.yes and not a.final:
+        problems.append("this assignment has NO draft stage: saving submits it for good. Add --final to confirm")
+    if a.final and drafts and statement and not a.accept_statement:
+        problems.append("the site requires accepting a submission statement: the student must say yes to it in "
+                        "chat, then add --accept-statement")
+
+    print(f"Task:   {t['name']}  ({t['course']})")
+    print(f"Due:    {t['due_text']}" + ("  (LATE: will be marked late)" if t["due"] and t["due"] < now else ""))
+    print(f"Status: {status}.  Draft stage: {'yes' if drafts else 'NO (saving is final)'}")
+    for f in a.file:
+        print(f"File:   {f}  ({os.path.getsize(f) / 1024:.0f} KB)" if os.path.isfile(f) else f"File:   {f}  (missing)")
+    if problems:
+        print("\nNot submitting:")
+        for x in problems:
+            print(f"  - {x}")
+        sys.exit(1)
+    if not a.yes:
+        print("\nPreview only. Nothing was uploaded. Add --yes once the student confirmed in chat.")
+        return
+
+    itemid = 0
+    for f in a.file:
+        itemid = upload_draft(f, itemid)
+    warn = call("mod_assign_save_submission", assignmentid=t["id"], plugindata={"files_filemanager": itemid})
+    if warn:
+        sys.exit(f"Moodle warnings on save: {warn}")
+    action = "saved"
+    if a.final and drafts:
+        warn = call("mod_assign_submit_for_grading", assignmentid=t["id"],
+                    acceptsubmissionstatement=1 if a.accept_statement else 0)
+        if warn:
+            sys.exit(f"Saved, but final submit refused: {warn}")
+        action = "SUBMITTED (final)"
+    elif a.final:
+        action = "SUBMITTED (final, no draft stage)"
+    now_status = ((call("mod_assign_get_submission_status", assignid=t["id"]).get("lastattempt") or {})
+                  .get("submission") or {}).get("status", "?")
+    os.makedirs(TMP, exist_ok=True)
+    with open(os.path.join(TMP, "submit_log.txt"), "a", encoding="utf-8") as lg:
+        lg.write(f"{datetime.now().isoformat(timespec='seconds')} {a.key} {action} "
+                 f"{[os.path.basename(f) for f in a.file]}\n")
+    print(f"\n{action}. Moodle status is now: {now_status}.")
+    if action == "saved" and drafts:
+        print("It is a DRAFT on Moodle. It only counts after the final submit (rerun with --final).")
+
+
 def main():
     global URL, TOKEN
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -345,13 +463,16 @@ def main():
     p = sub.add_parser("tasks"); p.add_argument("--days", type=int, default=45)
     p = sub.add_parser("fetch"); p.add_argument("key")
     p = sub.add_parser("materials"); p.add_argument("courseid"); p.add_argument("--section", type=int)
+    p = sub.add_parser("submit"); p.add_argument("key"); p.add_argument("--file", action="append", default=[])
+    p.add_argument("--yes", action="store_true"); p.add_argument("--final", action="store_true")
+    p.add_argument("--accept-statement", action="store_true")
     p = sub.add_parser("sync"); p.add_argument("--dest"); p.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     URL, TOKEN = load_env()
     {"check": cmd_check, "tasks": cmd_tasks, "fetch": cmd_fetch, "materials": cmd_materials,
-     "sync": cmd_sync}[a.cmd](a)
+     "submit": cmd_submit, "sync": cmd_sync}[a.cmd](a)
 
 
 if __name__ == "__main__":

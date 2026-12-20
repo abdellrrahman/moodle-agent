@@ -1,6 +1,6 @@
 # Moodle agent
 
-A [Claude Code](https://claude.com/claude-code) agent for university Moodle sites (built for `moodle.fue.edu.eg`, works with any Moodle that exposes the mobile web service). It reads your open tasks and deadlines, syncs missing course files into your own folders, and writes **drafts, step-by-step plans and explanations** for the tasks you pick. It is **read-only**: it never submits, uploads or posts anything to Moodle, and it never answers live quizzes or exams (it makes a study pack instead).
+A [Claude Code](https://claude.com/claude-code) agent for university Moodle sites (built for `moodle.fue.edu.eg`, works with any Moodle that exposes the mobile web service). It reads your open tasks and deadlines, syncs missing course files into your own folders, and writes **drafts, step-by-step plans and explanations** for the tasks you pick. It reads Moodle freely, but it only **submits** through a guarded `submit` command: a preview first, nothing is sent without `--yes`, and the agent is instructed to use it only after you confirm that exact upload in chat. It never touches quizzes or exams (it makes a study pack instead), and it refuses group assignments and files that still carry the "DRAFT by Claude" header.
 
 Built on the WAT layout (Workflows, Agents, Tools):
 
@@ -8,7 +8,7 @@ Built on the WAT layout (Workflows, Agents, Tools):
 |---|---|
 | `.claude/agents/moodle-tasks.md` | The agent definition |
 | `workflows/moodle_tasks.md` | The SOP the agent follows |
-| `tools/moodle.py` | Read-only Moodle client: `check`, `tasks`, `fetch`, `materials`, `sync` |
+| `tools/moodle.py` | Moodle client: `check`, `tasks`, `fetch`, `materials`, `sync` (read-only) and a guarded `submit` |
 | `tools/notify_telegram.py` | Sends a short "what's due" digest to your Telegram chat (read-only) |
 | `tools/moodle_get_token.ps1` | You run it once; saves a mobile web-service token to `.env` |
 | `CLAUDE.md` | Project instructions for Claude Code |
@@ -28,6 +28,16 @@ Built on the WAT layout (Workflows, Agents, Tools):
    python tools/moodle.py tasks
    python tools/moodle.py sync --dry-run
    ```
+
+## Submitting (optional, guarded)
+
+```powershell
+python tools/moodle.py submit <task-key> --file report.pdf           # preview only, nothing is sent
+python tools/moodle.py submit <task-key> --file report.pdf --yes     # upload + save
+python tools/moodle.py submit <task-key> --file report.pdf --yes --final   # make it count
+```
+
+Many assignments keep it as a draft until you press the final submit; others make saving final, in which case `--final` is required. Review and rewrite any AI draft in your own words first, and check your course's AI-use rules: you are responsible for what you submit.
 
 ## Telegram digest (optional)
 

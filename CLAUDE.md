@@ -8,5 +8,5 @@ This folder is the home of the student's Moodle agent. Follow `workflows/moodle_
 - `python tools/moodle.py sync --dry-run` lists what's missing; download only after the student says yes.
 - `DUE.md`: deadlines, rewritten on every sync. `drafts/`: drafts the agent wrote.
 - Token expired (`invalidtoken`): the student runs `powershell -ExecutionPolicy Bypass -File tools\moodle_get_token.ps1`.
-- Never submit to Moodle unless the student asks for that exact upload in chat.
+- Submitting: only `tools/moodle.py submit`, only when the student asks in chat for that exact task and files. Preview first (no `--yes`), then `--yes` after their yes; `--final` only if they said final. Never quizzes/exams/group work.
 - Times in 12-hour AM/PM. Keep lists short and scannable.
