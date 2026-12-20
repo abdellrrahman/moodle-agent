@@ -15,6 +15,7 @@
 | `python tools/moodle.py tasks [--days 45]` | Open assignments + calendar action events → `.tmp/moodle/tasks.json` and a table |
 | `python tools/moodle.py fetch <key>` | Task brief + attached files → `.tmp/moodle/tasks/<course>_<name>/` |
 | `python tools/moodle.py materials <courseid> [--section N]` | Lecture files → `.tmp/moodle/materials/<course>/` |
+| `python tools/notify_telegram.py [--dry-run] [--urgent-only]` | Sends the short due-list to the user's Telegram (needs `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env`). Read-only; if the Moodle token expired it sends a renew reminder instead |
 | `python tools/moodle.py sync [--dry-run]` | Downloads only the course files the student doesn't have yet into their own course folders. `courses.json` maps each Moodle course to its folder, e.g. Intelligent Control Systems -> `C:\UNI\Level 5 (1st term)\Intelligent Control`. A file counts as already there if the same name exists anywhere in that course folder, in any format (a PDF copy of a .pptx counts). New files go to the matching Exams / Sheets Answers / Assignments / Labs / Sheets / Lectures subfolder. Writes `DUE.md`. Progress is saved after each file. Always `--dry-run` first, show the list, and download only after a yes |
 
 ## Hard lines (never cross)
